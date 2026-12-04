@@ -94,25 +94,26 @@ function isRetryableFetchError(err: unknown): boolean {
   return true;
 }
 
+/** 'missing' = never saved (404, a definitive answer); 'unreachable' = gave up. */
+type ReadResult<T> = { ok: T } | 'missing' | 'unreachable';
+
 /**
- * Run a document read with the retry ladder above.
- * Returns null if the doc has never been saved (404 — a definitive answer, no
- * retry), on a deterministic 4xx, or if the backend stayed unreachable
- * through all retries.
+ * Run a document read with the retry ladder above. A 404 is not retried, and
+ * neither is any other deterministic 4xx.
  */
 async function readWithRetry<T>(
   label: string,
   path: string,
   parse: (res: Response) => Promise<T>,
-): Promise<T | null> {
+): Promise<ReadResult<T>> {
   for (let attempt = 0; ; attempt++) {
     try {
-      return await parse(await apiFetch(path, { timeoutMs: STATE_FETCH_TIMEOUT_MS }));
+      return { ok: await parse(await apiFetch(path, { timeoutMs: STATE_FETCH_TIMEOUT_MS })) };
     } catch (err) {
-      if (err instanceof HttpError && err.status === 404) return null;
+      if (err instanceof HttpError && err.status === 404) return 'missing';
       if (!isRetryableFetchError(err) || attempt >= FETCH_STATE_RETRY_DELAYS_MS.length) {
         console.warn(`[backendSync] ${label} gave up (attempt ${attempt + 1}):`, err);
-        return null;
+        return 'unreachable';
       }
       await sleep(FETCH_STATE_RETRY_DELAYS_MS[attempt]);
     }
@@ -144,11 +145,7 @@ export interface DocSync {
   maxUpdateId: number;
 }
 
-/**
- * Fetch the snapshot + every delta appended since, from GET /sync.
- * Retries and times out per readWithRetry; null on 404 or after giving up.
- */
-export function fetchDocSync(docId: string): Promise<DocSync | null> {
+function readDocSync(docId: string): Promise<ReadResult<DocSync>> {
   return readWithRetry(
     `fetchDocSync(${docId})`,
     `/documents/${encodeURIComponent(docId)}/sync`,
@@ -157,6 +154,72 @@ export function fetchDocSync(docId: string): Promise<DocSync | null> {
       maxUpdateId: Number(res.headers.get('X-Max-Update-Id') ?? 0) || 0,
     }),
   );
+}
+
+/**
+ * Fetch the snapshot + every delta appended since, from GET /sync.
+ * Retries and times out per readWithRetry; null on 404 or after giving up.
+ */
+export async function fetchDocSync(docId: string): Promise<DocSync | null> {
+  const result = await readDocSync(docId);
+  return typeof result === 'string' ? null : result.ok;
+}
+
+/**
+ * What the server is known to hold for a doc, as a state vector. A delta is
+ * encoded against this, so a save carries what the server lacks rather than
+ * whatever this tab happened to load from its cache.
+ */
+const serverHas = new Map<string, Uint8Array>();
+
+const EMPTY_STATE_VECTOR = Y.encodeStateVector(new Map<number, number>());
+
+/** Parsing is linear in bytes; past this the remaining frames are skipped. */
+const COVERAGE_PARSE_BUDGET_BYTES = 4 * 1024 * 1024;
+
+function maxStateVector(a: Uint8Array, b: Uint8Array): Uint8Array {
+  const out = Y.decodeStateVector(a);
+  Y.decodeStateVector(b).forEach((clock, client) => {
+    if (clock > (out.get(client) ?? 0)) out.set(client, clock);
+  });
+  return Y.encodeStateVector(out);
+}
+
+/**
+ * State vector covered by a set of updates, without building a document.
+ *
+ * Skipping a frame only lowers the result, and a lower bound is still correct
+ * here: the next delta resends a little instead of leaving something out.
+ */
+export function stateVectorOfUpdates(updates: Uint8Array[]): Uint8Array {
+  const spans = new Map<number, [number, number][]>();
+  let parsed = 0;
+  updates.forEach((update, i) => {
+    if (i > 0 && parsed + update.byteLength > COVERAGE_PARSE_BUDGET_BYTES) return;
+    parsed += update.byteLength;
+    const { from, to } = Y.parseUpdateMeta(update);
+    from.forEach((start, client) => {
+      const list = spans.get(client) ?? [];
+      list.push([start, to.get(client) ?? start]);
+      spans.set(client, list);
+    });
+  });
+  const covered = new Map<number, number>();
+  spans.forEach((list, client) => {
+    list.sort((x, y) => x[0] - y[0]);
+    let end = 0;
+    for (const [start, stop] of list) {
+      if (start > end) break; // a gap: nothing past it is usable yet
+      if (stop > end) end = stop;
+    }
+    if (end > 0) covered.set(client, end);
+  });
+  return Y.encodeStateVector(covered);
+}
+
+function noteServerHas(docId: string, sv: Uint8Array): void {
+  const known = serverHas.get(docId);
+  serverHas.set(docId, known ? maxStateVector(known, sv) : sv);
 }
 
 /**
@@ -169,11 +232,16 @@ export function fetchDocSync(docId: string): Promise<DocSync | null> {
  */
 export async function applyServerState(docId: string, ydoc: Y.Doc): Promise<boolean> {
   const sync = await fetchDocSync(docId);
-  if (!sync || sync.updates.length === 0) return false;
+  if (!sync || sync.updates.length === 0) {
+    // Settled with nothing to go on: stop the syncer waiting for a baseline.
+    noteServerHas(docId, EMPTY_STATE_VECTOR);
+    return false;
+  }
   ydoc.transact(() => {
     for (const update of sync.updates) Y.applyUpdate(ydoc, update, NEON_SYNC_ORIGIN);
   }, NEON_SYNC_ORIGIN);
   mergedUpTo.set(docId, Math.max(mergedUpTo.get(docId) ?? 0, sync.maxUpdateId));
+  noteServerHas(docId, stateVectorOfUpdates(sync.updates));
   return true;
 }
 
@@ -209,9 +277,16 @@ export async function appendDocUpdate(docId: string, update: Uint8Array): Promis
  * only up to the id returned by that same read. The window between read and
  * write is unchanged, but it now opens seconds-apart-on-hide instead of every
  * four seconds of typing.
+ *
+ * Throws without writing when the read could not reach the server: the body
+ * replaces the stored document, and replacing it with a copy that never merged
+ * what was there is how a document gets emptied. Resolves to the state vector
+ * that was uploaded.
  */
-export async function saveDocState(docId: string, ydoc: Y.Doc): Promise<void> {
-  const remote = await fetchDocSync(docId);
+export async function saveDocState(docId: string, ydoc: Y.Doc): Promise<Uint8Array> {
+  const read = await readDocSync(docId);
+  if (read === 'unreachable') throw new Error(`saveDocState(${docId}): server state unreadable`);
+  const remote = read === 'missing' ? null : read.ok;
   if (remote) {
     ydoc.transact(() => {
       for (const update of remote.updates) Y.applyUpdate(ydoc, update, NEON_SYNC_ORIGIN);
@@ -220,6 +295,7 @@ export async function saveDocState(docId: string, ydoc: Y.Doc): Promise<void> {
   const upTo = Math.max(mergedUpTo.get(docId) ?? 0, remote?.maxUpdateId ?? 0);
   mergedUpTo.set(docId, upTo);
   const state = Y.encodeStateAsUpdate(ydoc);
+  const uploaded = Y.encodeStateVector(ydoc);
   await apiFetch(
     `/documents/${encodeURIComponent(docId)}/state?up_to=${upTo}`,
     {
@@ -229,6 +305,8 @@ export async function saveDocState(docId: string, ydoc: Y.Doc): Promise<void> {
       timeoutMs: UPLOAD_TIMEOUT_MS,
     },
   );
+  noteServerHas(docId, uploaded);
+  return uploaded;
 }
 
 /**
@@ -357,6 +435,12 @@ export function deleteDocImages(docId: string, token?: string | null): void {
 }
 
 /**
+ * Longest a debounced save waits to learn what the server holds before it
+ * falls back to sending the whole document. Covers the read's retry ladder.
+ */
+const SERVER_STATE_WAIT_MS = 45_000;
+
+/**
  * Wire a debounced Yjs → Neon saver onto a Y.Doc.
  *
  * Two paths, deliberately different:
@@ -364,52 +448,75 @@ export function deleteDocImages(docId: string, token?: string | null): void {
  *   - `flush()` writes a full snapshot — large, rare, and collapses the deltas
  *     it contains so the log does not grow without bound.
  *
- * `sentSV` is the state vector of everything already handed to the server, so
- * each delta carries only what changed since. Updates arriving with
- * NEON_SYNC_ORIGIN came *from* the server, so they advance `sentSV` without
- * scheduling anything — otherwise the client would echo remote work back.
+ * A delta is encoded against what the server is known to hold: whatever this
+ * syncer already sent (`sentSV`) plus what the last read of the server returned
+ * (`serverHas`). Until one of the two exists the server's content is unknown,
+ * and the only safe encoding is the whole document — which is what every tab
+ * used to upload once per load, because the cache finishing its own load counts
+ * as an edit. So the debounced save waits for the first read to settle instead.
+ *
+ * Updates arriving with NEON_SYNC_ORIGIN came *from* the server and schedule
+ * nothing — otherwise the client would echo remote work back.
  */
 export function createYjsSyncer(docId: string, ydoc: Y.Doc, debounceMs = YJS_SAVE_DEBOUNCE_MS) {
   let timer: ReturnType<typeof setTimeout> | null = null;
   let sentSV: Uint8Array | undefined;
   let dirty = false;
+  let dirtySince = 0;
+  // Bumped on every local edit, so a request can tell whether one landed while
+  // it was in flight and must leave the doc dirty.
+  let edits = 0;
   let appendsSinceSnapshot = 0;
+
+  const baseline = (): Uint8Array | undefined => {
+    const server = serverHas.get(docId);
+    if (!sentSV || !server) return sentSV ?? server;
+    return maxStateVector(sentSV, server);
+  };
 
   /** Bytes the server has not seen yet, or null when there is nothing to send. */
   const pendingDelta = (): Uint8Array | null => {
     if (!dirty) return null;
-    return Y.encodeStateAsUpdate(ydoc, sentSV);
+    return Y.encodeStateAsUpdate(ydoc, baseline());
   };
 
-  const markSent = () => {
-    sentSV = Y.encodeStateVector(ydoc);
-    dirty = false;
-    appendsSinceSnapshot = 0;
-  };
-
-  const persist = async () => {
-    const delta = pendingDelta();
-    if (!delta) return;
-    // Capture before awaiting: edits made during the request must stay dirty.
-    const sv = Y.encodeStateVector(ydoc);
-    await appendDocUpdate(docId, delta);
+  const settle = (sv: Uint8Array, editsAtStart: number) => {
     sentSV = sv;
-    dirty = false;
-    appendsSinceSnapshot++;
+    if (edits === editsAtStart) dirty = false;
+    else dirtySince = Date.now();
   };
 
-  const schedule = (_update: Uint8Array, origin: unknown) => {
-    if (origin === NEON_SYNC_ORIGIN) {
-      // Already on the server by definition — record it as sent, don't echo it.
-      sentSV = Y.encodeStateVector(ydoc);
-      return;
-    }
-    dirty = true;
+  const arm = () => {
     if (timer) clearTimeout(timer);
     timer = setTimeout(() => {
       timer = null;
       persist().catch(() => {});
     }, debounceMs);
+  };
+
+  /** `now` skips the wait for a baseline — for when the tab is going away. */
+  const persist = async (now = false) => {
+    if (!dirty) return;
+    if (!now && !baseline() && Date.now() - dirtySince < SERVER_STATE_WAIT_MS) {
+      arm();
+      return;
+    }
+    const delta = pendingDelta();
+    if (!delta) return;
+    const sv = Y.encodeStateVector(ydoc);
+    const editsAtStart = edits;
+    await appendDocUpdate(docId, delta);
+    settle(sv, editsAtStart);
+    appendsSinceSnapshot++;
+    if (dirty) arm();
+  };
+
+  const schedule = (_update: Uint8Array, origin: unknown) => {
+    if (origin === NEON_SYNC_ORIGIN) return;
+    if (!dirty) dirtySince = Date.now();
+    dirty = true;
+    edits++;
+    arm();
   };
 
   ydoc.on('update', schedule);
@@ -433,7 +540,16 @@ export function createYjsSyncer(docId: string, ydoc: Y.Doc, debounceMs = YJS_SAV
     flush: () => {
       if (timer) { clearTimeout(timer); timer = null; }
       if (!dirty && appendsSinceSnapshot === 0) return;
-      saveDocState(docId, ydoc).then(markSent).catch(() => {});
+      const editsAtStart = edits;
+      saveDocState(docId, ydoc)
+        .then((sv) => {
+          settle(sv, editsAtStart);
+          appendsSinceSnapshot = 0;
+          if (dirty) arm();
+        })
+        // No snapshot was written. Appending cannot overwrite anything, so the
+        // unsent edits still get their chance.
+        .catch(() => persist(true).catch(() => {}));
     },
     /**
      * Send what has not been sent, as an append. Same durability as the
@@ -443,7 +559,7 @@ export function createYjsSyncer(docId: string, ydoc: Y.Doc, debounceMs = YJS_SAV
      */
     flushAppend: () => {
       if (timer) { clearTimeout(timer); timer = null; }
-      persist().catch(() => {});
+      persist(true).catch(() => {});
     },
     /**
      * Last-ditch flush on hard teardown (pagehide). Appends the unsent delta

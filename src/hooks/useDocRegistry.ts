@@ -138,9 +138,15 @@ export function useDocRegistry(userId?: string, enabled = true) {
     const onVisible = () => {
       if (document.visibilityState === 'visible') {
         applyServerState(REGISTRY_DOC_ID, setup.ydoc).catch(() => {});
+      } else {
+        // Snapshot on hide, like the planner — the only path that collapses
+        // the delta log. Sign-out and delete alone left it growing for months.
+        syncer.flush();
       }
     };
+    const onPageHide = () => syncer.flushBeacon();
     window.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('pagehide', onPageHide);
 
     let cancelled = false;
     setup.whenReady.then(async () => {
@@ -184,6 +190,7 @@ export function useDocRegistry(userId?: string, enabled = true) {
       cancelled = true;
       setup.docsMap.unobserveDeep(refresh);
       window.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('pagehide', onPageHide);
       syncer.stop();
       syncerRef.current = null;
       setup.provider.destroy();

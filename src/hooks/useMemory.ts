@@ -41,7 +41,16 @@ export function useMemory(userId?: string) {
     whenReady.then(refresh);
     ydoc.on('update', refresh);
 
+    // Snapshot on hide, like the planner: it is the only path that collapses
+    // the delta log, and without it this doc's log grew for ever.
+    const onHide = () => { if (document.visibilityState === 'hidden') syncer.flush(); };
+    const onPageHide = () => syncer.flushBeacon();
+    window.addEventListener('visibilitychange', onHide);
+    window.addEventListener('pagehide', onPageHide);
+
     return () => {
+      window.removeEventListener('visibilitychange', onHide);
+      window.removeEventListener('pagehide', onPageHide);
       ydoc.off('update', refresh);
       syncer.stop();
       provider.destroy();

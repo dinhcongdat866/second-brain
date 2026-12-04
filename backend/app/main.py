@@ -27,6 +27,10 @@ app.add_middleware(
     allow_origin_regex=settings.allowed_origin_regex,
     allow_methods=["*"],
     allow_headers=["*"],
+    # A browser hides every non-standard response header from cross-origin
+    # script unless it is listed here. Without this the client reads
+    # X-Max-Update-Id as 0 and a snapshot never collapses the delta log.
+    expose_headers=["X-Max-Update-Id"],
 )
 
 app.include_router(embeddings.router)
