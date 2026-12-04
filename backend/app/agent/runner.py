@@ -29,7 +29,8 @@ from app.agent.tools import AgentDeps, agent
 
 # One request is one model call; a run that needs more is going in circles.
 MAX_MODEL_REQUESTS = 8
-MAX_ANSWER_TOKENS = 2048
+# Thinking counts toward this, so it is well above the length of an answer.
+MAX_ANSWER_TOKENS = 8000
 
 INSTRUCTIONS = """You are the assistant inside a personal notebook app. The user \
 keeps documents made of cells, a weekly planner of todos, and a money log.
@@ -120,7 +121,8 @@ async def run_agent(
             message_history=to_history(history),
             instructions=build_instructions(deps.today.isoformat(), context),
             usage_limits=UsageLimits(request_limit=MAX_MODEL_REQUESTS),
-            model_settings={"max_tokens": MAX_ANSWER_TOKENS},
+            # Medium is where multi-step tool use starts paying for itself.
+            model_settings={"max_tokens": MAX_ANSWER_TOKENS, "anthropic_effort": "medium"},
         ) as events:
             async for event in events:
                 if isinstance(event, FunctionToolCallEvent):

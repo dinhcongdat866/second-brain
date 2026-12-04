@@ -47,9 +47,10 @@ _DROP_RESP_HEADERS = {"content-length", "transfer-encoding", "connection", "cont
 # Mirror of ANTHROPIC_PRICE in src/collab/claudeStream.ts — kept server-side so
 # the logged cost can't be forged. Update both together when prices change.
 _PRICE_PER_M: dict[str, tuple[float, float, float, float]] = {
-    "claude-haiku-4-5-20251001": (0.80, 4.0, 0.08, 0.80),
-    "claude-sonnet-4-6":         (3.0, 15.0, 0.30, 3.0),
-    "claude-opus-4-8":           (15.0, 75.0, 1.50, 15.0),
+    # Haiku is priced for prompts up to 100K tokens; longer ones cost 5x.
+    "claude-haiku-5-5":  (0.10, 0.50, 0.01, 0.125),
+    "claude-sonnet-5-5": (2.0, 10.0, 0.10, 2.50),
+    "claude-opus-5-5":   (4.0, 20.0, 0.20, 5.0),
 }
 
 # Web search is billed as a flat per-request surcharge ($10 / 1,000 requests) on

@@ -18,6 +18,7 @@ from sqlalchemy import delete, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import get_current_user
+from app.llm import HELPER_MODEL, LOW_EFFORT, THINKING_ROOM, reply_text
 from app.db.engine import get_db
 from app.db.models import MoneyEntry
 from app.routers.analytics import _require_user_key
@@ -241,12 +242,13 @@ async def parse_entries(
 
     numbered = "\n".join(f"{i}. {item.text}" for i, item in enumerate(body.entries))
     resp = await client.messages.create(
-        model="claude-haiku-4-5-20251001",
-        max_tokens=200 + 80 * len(body.entries),
+        model=HELPER_MODEL,
+        max_tokens=200 + 80 * len(body.entries) + THINKING_ROOM,
+        output_config=LOW_EFFORT,
         system=_PARSE_SYSTEM,
         messages=[{"role": "user", "content": numbered}],
     )
-    raw = resp.content[0].text.strip() if resp.content else "[]"
+    raw = reply_text(resp) or "[]"
 
     try:
         parsed = _extract_json_array(raw)

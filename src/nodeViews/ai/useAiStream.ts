@@ -6,6 +6,7 @@ import {
   streamDemoReply,
   extractMemorableFacts,
   isOllamaModel,
+  supportsThinking,
   type UsageStats,
   type ModelConfig,
 } from '../../collab/claudeStream';
@@ -156,7 +157,7 @@ export function useAiStream({
     const yText = assistant.get('content') as Y.Text;
 
     // Thinking Y.Text — created before stream so peers see it immediately.
-    const thinkingEnabled = modelConfig.thinking && modelConfig.model !== 'claude-haiku-4-5-20251001';
+    const thinkingEnabled = modelConfig.thinking && supportsThinking(modelConfig.model);
     let thinkingText: Y.Text | undefined;
     if (thinkingEnabled) {
       thinkingText = new Y.Text();

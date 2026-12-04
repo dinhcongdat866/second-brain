@@ -53,7 +53,7 @@ function run(signal = new AbortController().signal) {
     {
       prompt: 'hỏi',
       history: [],
-      model: 'claude-sonnet-4-6',
+      model: 'claude-sonnet-5-5',
       docId: 'd',
       cellId: 'c',
       context: '',
@@ -156,7 +156,7 @@ describe('streamAgentReply', () => {
     expect(path).toBe('/agent/run');
     expect((init!.headers as Record<string, string>)['x-user-api-key']).toBe('key');
     const body = JSON.parse(init!.body as string);
-    expect(body).toMatchObject({ prompt: 'hỏi', model: 'claude-sonnet-4-6', doc_id: 'd', cell_id: 'c' });
+    expect(body).toMatchObject({ prompt: 'hỏi', model: 'claude-sonnet-5-5', doc_id: 'd', cell_id: 'c' });
     expect(body.today).toBe(localToday());
   });
 

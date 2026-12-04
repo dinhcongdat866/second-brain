@@ -14,6 +14,7 @@ from sqlalchemy import select, delete, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import get_current_user
+from app.llm import HELPER_MODEL, LOW_EFFORT, THINKING_ROOM, reply_text
 from app.db.engine import get_db
 from app.db.models import MoodLog, TodoClassification
 
@@ -118,12 +119,13 @@ _CLASSIFY_CONCURRENCY = 5
 async def _classify_one(text: str, client: anthropic.AsyncAnthropic) -> list[str]:
     """Call Claude to classify a single todo. Returns list of canonical category names."""
     resp = await client.messages.create(
-        model="claude-haiku-4-5-20251001",
-        max_tokens=128,   # 64 was tight; longer category lists can push past it
+        model=HELPER_MODEL,
+        max_tokens=128 + THINKING_ROOM,   # 64 was tight; longer category lists can push past it
+        output_config=LOW_EFFORT,
         system=_CLASSIFY_SYSTEM,
         messages=[{"role": "user", "content": f'Todo: "{text}"'}],
     )
-    raw = resp.content[0].text.strip() if resp.content else "{}"
+    raw = reply_text(resp) or "{}"
 
     # Extract the first {...} block in case the model adds surrounding prose
     import re as _re
@@ -538,13 +540,14 @@ async def generate_report(
 
     client = anthropic.AsyncAnthropic(api_key=_require_user_key(x_user_api_key))
     resp = await client.messages.create(
-        model="claude-haiku-4-5-20251001",
-        max_tokens=512,
+        model=HELPER_MODEL,
+        max_tokens=512 + THINKING_ROOM,
+        output_config=LOW_EFFORT,
         system=_REPORT_SYSTEM,
         messages=[{"role": "user", "content": context}],
     )
 
-    raw = resp.content[0].text.strip() if resp.content else "{}"
+    raw = reply_text(resp) or "{}"
     log.warning("[report-generate] context sent:\n%s", context)
     log.warning("[report-generate] raw AI response:\n%s", raw)
 

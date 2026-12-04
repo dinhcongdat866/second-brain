@@ -55,7 +55,7 @@ export type ModelConfig = {
 };
 
 export const DEFAULT_MODEL_CONFIG: ModelConfig = {
-  model: 'claude-sonnet-4-6',
+  model: 'claude-sonnet-5-5',
   thinking: false,
   webSearch: false,
   contextScope: 'local',
@@ -73,15 +73,15 @@ export function ollamaModelName(id: ModelId): string {
 
 export const MODELS = [
   {
-    id:                'claude-haiku-4-5-20251001',
+    id:                'claude-haiku-5-5',
     label:             'Haiku',
     desc:              'fast & cheap',
-    supportsThinking:  false,
+    supportsThinking:  true,
     supportsWebSearch: true,
     provider:          'anthropic' as const,
   },
   {
-    id:                'claude-sonnet-4-6',
+    id:                'claude-sonnet-5-5',
     label:             'Sonnet',
     desc:              'balanced',
     supportsThinking:  true,
@@ -89,7 +89,7 @@ export const MODELS = [
     provider:          'anthropic' as const,
   },
   {
-    id:                'claude-opus-4-8',
+    id:                'claude-opus-5-5',
     label:             'Opus',
     desc:              'smartest',
     supportsThinking:  true,
@@ -97,6 +97,22 @@ export const MODELS = [
     provider:          'anthropic' as const,
   },
 ] as const;
+
+/** The model behind the small background calls: summaries and memory extraction. */
+export const HELPER_MODEL = 'claude-haiku-5-5';
+
+/** Whether the thinking toggle applies to this model. Ollama models: no. */
+export function supportsThinking(id: ModelId): boolean {
+  return MODELS.find((m) => m.id === id)?.supportsThinking ?? false;
+}
+
+/**
+ * The answer of a non-streamed reply. Current models think by default, so the
+ * first content block is often a thinking block, not the text.
+ */
+export function replyText(content: Anthropic.ContentBlock[]): string {
+  return content.map((block) => (block.type === 'text' ? block.text : '')).join('').trim();
+}
 
 // ---------------------------------------------------------------------------
 // Ollama model discovery
@@ -132,11 +148,12 @@ export type UsageStats = {
   costUsd: number;
 };
 
-// USD per token: [input, output, cache-read, cache-creation]
+// USD per token: [input, output, cache-read, cache-creation (5-minute)].
+// Haiku is priced for prompts up to 100K tokens; longer ones cost 5x.
 const ANTHROPIC_PRICE: Record<string, [number, number, number, number]> = {
-  'claude-haiku-4-5-20251001': [0.80, 4,    0.08, 0.80].map(v => v / 1_000_000) as [number,number,number,number],
-  'claude-sonnet-4-6':         [3,    15,   0.30, 3   ].map(v => v / 1_000_000) as [number,number,number,number],
-  'claude-opus-4-8':           [15,   75,   1.50, 15  ].map(v => v / 1_000_000) as [number,number,number,number],
+  'claude-haiku-5-5':  [0.10, 0.50, 0.01, 0.125].map(v => v / 1_000_000) as [number,number,number,number],
+  'claude-sonnet-5-5': [2,    10,   0.10, 2.50 ].map(v => v / 1_000_000) as [number,number,number,number],
+  'claude-opus-5-5':   [4,    20,   0.20, 5    ].map(v => v / 1_000_000) as [number,number,number,number],
 };
 
 /** Flat surcharge per web-search request ($10 / 1,000), on top of result tokens. */
@@ -413,16 +430,20 @@ export async function streamClaudeReply(
     },
   ];
 
-  const thinkingEnabled = config.thinking && config.model !== 'claude-haiku-4-5-20251001';
+  // These models always think; what the toggle picks is how hard, and whether
+  // a readable summary of the reasoning comes back (it is empty otherwise).
+  const thinkingEnabled = config.thinking && supportsThinking(config.model);
   const thinkingParam: ThinkingConfigParam | undefined = thinkingEnabled
-    ? { type: 'adaptive' }
+    ? { type: 'adaptive', display: 'summarized' }
     : undefined;
+  const effort = thinkingEnabled ? 'high' : 'low';
 
   const tools: Anthropic.ToolUnion[] = config.webSearch
     ? [{ type: 'web_search_20250305', name: 'web_search' }]
     : [];
 
-  const maxTokens = thinkingEnabled ? 16000 : 4096;
+  // Thinking counts toward the cap even when its text is not returned.
+  const maxTokens = thinkingEnabled ? 16000 : 8000;
 
   let inputTokens = 0;
   let outputTokens = 0;
@@ -446,6 +467,7 @@ export async function streamClaudeReply(
         max_tokens: maxTokens,
         system,
         messages,
+        output_config: { effort },
         ...(thinkingParam && { thinking: thinkingParam }),
         ...(tools.length > 0 && { tools }),
       },
@@ -454,6 +476,7 @@ export async function streamClaudeReply(
 
     let searchInputBuf = '';
     let searchBlockIdx: number | null = null;
+    let refused = false;
 
     for await (const event of stream) {
       const raw = event as unknown as Record<string, unknown>;
@@ -502,6 +525,7 @@ export async function streamClaudeReply(
         }
 
       } else if (event.type === 'message_delta') {
+        if (event.delta.stop_reason === 'refusal') refused = true;
         outputTokens = event.usage.output_tokens;
         // Web-search count rides on the final usage as server_tool_use; the SDK
         // type doesn't surface it, so read it off the raw event.
@@ -512,6 +536,11 @@ export async function streamClaudeReply(
       }
     }
 
+    if (refused) {
+      // A safety classifier declined: HTTP 200, little or no text, no exception.
+      onError(new Error('Claude declined to answer this request.'));
+      return;
+    }
     onDone(buildUsage());
   } catch (err) {
     if (err instanceof Error && err.name === 'AbortError') {
@@ -554,12 +583,13 @@ export async function extractMemorableFacts(
       'Otherwise respond with bullet points only, no preamble (- fact):';
 
     const msg = await client.messages.create({
-      model: 'claude-haiku-4-5-20251001',
-      max_tokens: 300,
+      model: HELPER_MODEL,
+      max_tokens: 1500, // the answer is short; the rest is room to think
+      output_config: { effort: 'low' },
       messages: [{ role: 'user', content: prompt }],
     });
 
-    const text = msg.content[0]?.type === 'text' ? msg.content[0].text.trim() : '';
+    const text = replyText(msg.content);
     if (!text || text === 'NOTHING') return [];
     return text
       .split('\n')

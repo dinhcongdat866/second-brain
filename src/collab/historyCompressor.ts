@@ -1,6 +1,6 @@
 import Anthropic from '@anthropic-ai/sdk';
 import type { TurnRole } from './aiThreads';
-import type { ModelConfig } from './claudeStream';
+import { HELPER_MODEL, replyText, type ModelConfig } from './claudeStream';
 import { BACKEND_URL, OLLAMA_URL } from '../lib/config';
 
 /** Plain turn shape sent to the messages API. */
@@ -39,15 +39,16 @@ async function summarizeWithAnthropic(turns: Turn[], signal?: AbortSignal, userA
 
   const resp = await client.messages.create(
     {
-      model: 'claude-haiku-4-5-20251001',
-      max_tokens: 512,
+      model: HELPER_MODEL,
+      max_tokens: 2000, // the summary is short; the rest is room to think
+      output_config: { effort: 'low' },
       system: SUMMARY_SYSTEM,
       messages: [{ role: 'user', content: dialogue }],
     },
     { signal },
   );
 
-  return resp.content[0].type === 'text' ? resp.content[0].text : '';
+  return replyText(resp.content);
 }
 
 async function summarizeWithOllama(turns: Turn[], modelName: string, signal?: AbortSignal): Promise<string> {
