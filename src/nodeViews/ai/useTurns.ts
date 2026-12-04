@@ -1,6 +1,7 @@
 import { useEffect, useReducer } from 'react';
 import * as Y from 'yjs';
 import { type TurnRole, type YThread } from '../../collab/aiThreads';
+import type { AgentStep } from '../../collab/agentStream';
 
 export interface SearchSource {
   url: string;
@@ -20,6 +21,8 @@ export interface TurnView {
   searchSources?: SearchSource[];
   /** `/images` URLs attached to a user turn (never base64 — see useAiStream). */
   images?: string[];
+  /** Tool calls of an agent run, in the order they happened. */
+  steps?: AgentStep[];
 }
 
 /**
@@ -38,6 +41,7 @@ export function useTurns(thread: YThread): TurnView[] {
     const thinkingYText = turn.get('thinking') as Y.Text | undefined;
     const rawSources = turn.get('search_sources') as string | undefined;
     const rawImages = turn.get('images') as string | undefined;
+    const rawSteps = turn.get('steps') as string | undefined;
     return {
       role: turn.get('role') as TurnRole,
       content: (turn.get('content') as Y.Text).toString(),
@@ -49,6 +53,7 @@ export function useTurns(thread: YThread): TurnView[] {
       searchQuery: (turn.get('search_query') as string | undefined) ?? undefined,
       searchSources: rawSources ? (JSON.parse(rawSources) as SearchSource[]) : undefined,
       images: rawImages ? (JSON.parse(rawImages) as string[]) : undefined,
+      steps: rawSteps ? (JSON.parse(rawSteps) as AgentStep[]) : undefined,
     };
   });
 }

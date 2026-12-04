@@ -7,6 +7,7 @@ import type { TurnRole } from '../../collab/aiThreads';
 import { formatSmartDate, formatFullDate } from '../../lib/formatDate';
 import { IconCopy, IconCheck, IconPencil } from './icons';
 import type { TurnView } from './useTurns';
+import type { AgentStep } from '../../collab/agentStream';
 
 // ---------------------------------------------------------------------------
 // TurnContent — plain text for user, markdown for assistant
@@ -31,6 +32,36 @@ function TurnContent({
       <ReactMarkdown remarkPlugins={[remarkGfm]}>{content}</ReactMarkdown>
       {isStreaming && isLastTurn && <span className="ai-turn__cursor">▍</span>}
     </div>
+  );
+}
+
+/** The agent's tool calls for one turn: a one-line status, expandable to the trace. */
+function AgentSteps({ steps, live }: { steps: AgentStep[]; live: boolean }) {
+  const { t } = useTranslation();
+  const running = live ? steps.find((s) => s.status === 'running') : undefined;
+  return (
+    <details className="ai-turn__search ai-turn__steps">
+      <summary className={'ai-turn__search-summary' + (running ? ' is-active' : '')}>
+        🧭 {running
+          ? t('ai.agent.running', { tool: running.tool })
+          : t('ai.agent.steps', { count: steps.length })}
+      </summary>
+      <ol className="ai-turn__step-list">
+        {steps.map((step) => {
+          const args = step.args && Object.keys(step.args).length > 0 ? JSON.stringify(step.args) : '';
+          return (
+            <li key={step.id} className="ai-turn__step">
+              <code>{step.tool}</code>
+              {args && <span className="ai-turn__step-args">{args}</span>}
+              {step.summary && <span className="ai-turn__step-summary">→ {step.summary}</span>}
+              {step.status === 'done' && step.ms !== undefined && (
+                <span className="ai-turn__step-ms">{step.ms} ms</span>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+    </details>
   );
 }
 
@@ -161,6 +192,9 @@ export function AiTurnList({
                       </div>
                     )}
                   </details>
+                )}
+                {turn.steps && turn.steps.length > 0 && (
+                  <AgentSteps steps={turn.steps} live={isLastTurn && isStreamingShared} />
                 )}
                 {turn.thinking && (
                   <details

@@ -62,6 +62,12 @@
     "searching": "Đang tìm: \"{{query}}\"…",
     "searched": "Đã tìm: \"{{query}}\"",
     "thinking": "Suy nghĩ",
+    "agent": {
+      "toggle": "Agent (tự đọc sổ của bạn)",
+      "running": "Đang chạy {{tool}}…",
+      "steps_one": "{{count}} bước",
+      "steps_other": "{{count}} bước"
+    },
     "promptPlaceholder": "Nhập prompt cho AI…",
     "editPlaceholder": "Sửa và gửi lại…",
     "cancelEdit": "Huỷ chỉnh sửa (Esc)",

@@ -50,6 +50,8 @@ export type ModelConfig = {
   thinking: boolean;       // adaptive thinking — Sonnet/Opus only
   webSearch: boolean;      // Anthropic only
   contextScope: 'local' | 'doc'; // local = 1 cell above + RAG; doc = full doc + weekly + RAG
+  /** Run on the backend as a tool-using agent that reads the notebook. Anthropic only. */
+  agent: boolean;
 };
 
 export const DEFAULT_MODEL_CONFIG: ModelConfig = {
@@ -57,6 +59,7 @@ export const DEFAULT_MODEL_CONFIG: ModelConfig = {
   thinking: false,
   webSearch: false,
   contextScope: 'local',
+  agent: false,
 };
 
 export function isOllamaModel(id: ModelId): boolean {

@@ -62,6 +62,12 @@
     "searching": "Searching: \"{{query}}\"…",
     "searched": "Searched: \"{{query}}\"",
     "thinking": "Thinking",
+    "agent": {
+      "toggle": "Agent (reads your notebook)",
+      "running": "Running {{tool}}…",
+      "steps_one": "{{count}} step",
+      "steps_other": "{{count}} steps"
+    },
     "promptPlaceholder": "Type a prompt for the AI…",
     "editPlaceholder": "Edit and resend…",
     "cancelEdit": "Cancel editing (Esc)",

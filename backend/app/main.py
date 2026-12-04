@@ -6,7 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.config import settings
 from app.db.migrations import run_migrations
 from app.embeddings import warm_model
-from app.routers import embeddings, search, documents, usage, ai, images, analytics, money
+from app.routers import embeddings, search, documents, usage, ai, images, analytics, money, agent
 
 
 @asynccontextmanager
@@ -41,6 +41,7 @@ app.include_router(ai.router)
 app.include_router(images.router)
 app.include_router(analytics.router)
 app.include_router(money.router)
+app.include_router(agent.router)
 
 
 @app.get("/health")

@@ -10,6 +10,7 @@ import {
   type ModelConfig,
 } from '../../collab/claudeStream';
 import { compressHistory } from '../../collab/historyCompressor';
+import { streamAgentReply } from '../../collab/agentStream';
 import { upsertUserTurn, searchCells, logUsage, uploadImage, deleteImage } from '../../lib/backendSync';
 import { getApiKey } from '../../lib/apiKey';
 import { resizeImageToBlob, resizeImageToDataUrl } from '../../lib/imageResize';
@@ -213,6 +214,44 @@ export function useAiStream({
         abortRef.current = null;
         setStreaming(false);
       });
+      return;
+    }
+
+    const failTurn = (err: unknown) => {
+      // Stamp created_at so the streaming aurora resolves for all viewers.
+      if (!assistant.get('created_at')) assistant.set('created_at', new Date().toISOString());
+      abortRef.current = null;
+      setStreaming(false);
+      setError(err instanceof Error ? err.message : String(err));
+    };
+
+    // Agent mode: the loop runs on the backend and reads the notebook itself,
+    // so nothing is retrieved here. A turn with images takes the vision path.
+    if (modelConfig.agent && userApiKey && !isOllamaModel(modelConfig.model) && imageUrls.length === 0) {
+      const idle = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0, costUsd: 0 };
+      compressHistory(history, ac.signal, modelConfig, userApiKey)
+        .then((compressed) => {
+          if (ac.signal.aborted) return finishTurn(idle);
+          return streamAgentReply(
+            {
+              prompt: text,
+              history: compressed.slice(0, -1), // the last one is this prompt
+              model: modelConfig.model,
+              docId,
+              cellId,
+              context: getLocalContext(),
+              userApiKey,
+              signal: ac.signal,
+            },
+            {
+              onText: (delta) => yText.insert(yText.length, delta),
+              onSteps: (steps) => assistant.set('steps', JSON.stringify(steps)),
+              onDone: finishTurn,
+              onError: failTurn,
+            },
+          );
+        })
+        .catch(failTurn);
       return;
     }
 

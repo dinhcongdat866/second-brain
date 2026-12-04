@@ -87,6 +87,7 @@ export function AiConfigPanel({
                 model: m.id,
                 thinking: false,
                 webSearch: false,
+                agent: false,
               }));
               onClose();
             }}
@@ -126,6 +127,15 @@ export function AiConfigPanel({
             onChange={(e) => setModelConfig((c) => ({ ...c, contextScope: e.target.checked ? 'doc' : 'local' }))}
           />
           📄 Full doc context
+        </label>
+        <label className={'ai-cell__config-toggle' + (isOllamaModel(modelConfig.model) ? ' is-disabled' : '')}>
+          <input
+            type="checkbox"
+            checked={modelConfig.agent}
+            disabled={isOllamaModel(modelConfig.model)}
+            onChange={(e) => setModelConfig((c) => ({ ...c, agent: e.target.checked }))}
+          />
+          🧭 {t('ai.agent.toggle')}
         </label>
       </div>
       <div className="ai-cell__config-divider" />
