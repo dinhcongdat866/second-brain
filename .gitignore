@@ -34,3 +34,9 @@ backend/.venv/
 *.njsproj
 *.sln
 *.sw?
+
+# Agent eval: transcripts and derived reports are rebuilt by a run
+backend/evals/agent/out/**/traces/
+backend/evals/agent/out/report.html
+backend/evals/agent/out/state.json
+backend/evals/agent/out/trajectory/

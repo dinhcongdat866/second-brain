@@ -114,7 +114,10 @@ async def run_agent(
     model: Model,
     deps: AgentDeps,
     context: str = "",
+    include_results: bool = False,
 ) -> AsyncIterator[dict]:
+    # include_results adds each tool's full return value to its step event. The
+    # browser never needs it; the eval harness does, to keep a full transcript.
     started: dict[str, float] = {}
     wrote_text = False
     try:
@@ -141,7 +144,7 @@ async def run_agent(
                 elif isinstance(event, FunctionToolResultEvent):
                     part = event.part
                     began = started.pop(part.tool_call_id, None)
-                    yield {
+                    step = {
                         "type": "step",
                         "id": part.tool_call_id,
                         "tool": part.tool_name,
@@ -149,6 +152,9 @@ async def run_agent(
                         "summary": summarize(part.tool_name, part.content),
                         "ms": round((time.perf_counter() - began) * 1000) if began else 0,
                     }
+                    if include_results:
+                        step["result"] = part.content
+                    yield step
                 elif isinstance(event, PartStartEvent) and isinstance(event.part, TextPart):
                     # A model may narrate before a tool call and answer after it.
                     lead = "\n\n" if wrote_text else ""
@@ -160,7 +166,14 @@ async def run_agent(
                         wrote_text = True
                         yield {"type": "text", "delta": event.delta.content_delta}
                 elif isinstance(event, AgentRunResultEvent):
-                    yield {"type": "done", "usage": _usage(event.result.usage)}
+                    last = event.result.response
+                    yield {
+                        "type": "done",
+                        "usage": _usage(event.result.usage),
+                        # The model that actually answered, and why it stopped.
+                        "model": last.model_name,
+                        "finish_reason": last.finish_reason,
+                    }
     except UsageLimitExceeded:
         yield {
             "type": "error",
