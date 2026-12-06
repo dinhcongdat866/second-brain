@@ -1,0 +1,3 @@
+Sonnet 5.5 with a language rule that carries an example: answer in the language of the user's latest message, not the language of the notes.
+
+The baseline failed `week-english` in both runs: an English question got a Vietnamese answer, because every tool result the model had just read was Vietnamese. A first rewrite that only stated the rule more firmly, and one that moved it to the top of the instructions, still produced Vietnamese in 6 of 6 trials. Adding one concrete example (English question, Vietnamese todos, English answer with the titles left in Vietnamese) produced English in 6 of 6, wherever the rule sat.

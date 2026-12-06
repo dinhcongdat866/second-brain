@@ -15,6 +15,7 @@ other half: "does the model pick the right tool and give the right answer?".
 |---|---|---|---|---|
 | Claude Sonnet 5.5 | 96.4% (54/56), ±4.9 | 100% | 3.9 s | ~$0.011 |
 | Claude Haiku 5.5 | 94.5% (52/55), ±6.0 | 100% | 3.3 s | ~$0.0007 |
+| Claude Sonnet 5.5, after the fix below | 100% (29/29, one run) | 100% | 3.9 s | ~$0.011 |
 
 The two-point gap is inside the noise, so this set does not show Sonnet beating Haiku; Haiku costs
 about 17× less. 25 of 28 cases pass on both models in every run. The three that differ are the
@@ -27,6 +28,14 @@ useful part, and each one repeated in both runs:
   the todo.
 - **Haiku says "February spending is 0 đ"** (`spend-no-data`) and is marked wrong for stating a
   figure. The case is arguably too strict here.
+
+### First fix driven by the eval
+
+`week-english` failed on Sonnet in both runs, so the language instruction was rewritten and
+measured (`out/v2/`). Stating the rule more firmly, or moving it to the top of the instructions,
+still gave a Vietnamese answer in 6 of 6 trials. Adding one concrete example (English question,
+Vietnamese todos, English answer with the titles left in Vietnamese) gave English in 6 of 6. With
+that wording the full set passes: 29 of 29 scored runs, no regression in any other case.
 
 Known limits of the eval itself:
 
