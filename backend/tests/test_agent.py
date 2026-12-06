@@ -305,6 +305,93 @@ def test_a_long_document_is_cut_and_says_so():
 
 
 # --------------------------------------------------------------------------
+# find_todos: the whole planner, not one week
+# --------------------------------------------------------------------------
+
+def year_planner() -> bytes:
+    """Three weeks, months apart, written like the browser writes them."""
+    doc = Doc()
+    weeks = {
+        "2026-01-05": {"tue": [("Đăng ký phòng gym", True)]},
+        "2026-06-15": {
+            "mon": [("Cafe với Mai", True)],
+            "sat": [("Ra quận 1 hít thở không khí", True), ("Go to cafe, đọc sách", False)],
+        },
+        "2026-11-30": {"thu": [("Gọi ngân hàng", False)], "fri": [("Bank statement", True)]},
+    }
+    doc.get("weeklyPlans", type=Map)["global"] = Map({
+        "weekStart": "2026-11-30",
+        "weeks": Map({
+            week: Map({
+                day: Array([Map({"id": f"{week}-{day}-{i}", "text": text, "done": done})
+                            for i, (text, done) in enumerate(days.get(day, []))])
+                for day in ydocs.DAY_KEYS
+            })
+            for week, days in weeks.items()
+        }),
+    })
+    return doc.get_update()
+
+
+def year_deps(user: str = ALICE) -> AgentDeps:
+    docs = {(ALICE, ydocs.PLANNER_DOC_ID): [year_planner()]}
+    return AgentDeps(store=MemoryStore(user, docs), today=TODAY)
+
+
+def find(args: str, deps: AgentDeps | None = None) -> dict:
+    return tool_result("find_todos", args, deps or year_deps())
+
+
+def test_all_todos_come_out_oldest_first_with_their_real_dates():
+    todos = ydocs.read_all_todos([year_planner()])
+    assert [t["date"] for t in todos] == [
+        "2026-01-06", "2026-06-15", "2026-06-20", "2026-06-20", "2026-12-03", "2026-12-04",
+    ]
+    assert todos[2] == {"date": "2026-06-20", "text": "Ra quận 1 hít thở không khí", "done": True}
+
+
+def test_the_oldest_todo_is_one_call_away():
+    result = find('{"order": "oldest", "limit": 1}')
+    assert result["todos"] == ["2026-01-06 Tue [x] Đăng ký phòng gym"]
+    assert result["total_matching"] == 6 and result["truncated"] is True
+    assert result["planner_covers"] == ["2026-01-06", "2026-12-04"]
+
+
+def test_keywords_ignore_accents_and_case():
+    result = find('{"keywords": ["hit tho", "KHÔNG KHÍ"]}')
+    assert result["todos"] == ["2026-06-20 Sat [x] Ra quận 1 hít thở không khí"]
+
+
+def test_any_keyword_matches_and_more_matches_rank_first():
+    result = find('{"keywords": ["cafe", "đọc sách", "coffee"]}')
+    assert result["todos"] == [
+        "2026-06-20 Sat [ ] Go to cafe, đọc sách",
+        "2026-06-15 Mon [x] Cafe với Mai",
+    ]
+
+
+def test_keywords_match_whole_words_only():
+    assert find('{"keywords": ["an"]}')["found"] is False       # not inside "ngân" or "Bank"
+    assert find('{"keywords": ["bank"]}')["total_matching"] == 1
+
+
+def test_dates_and_status_narrow_the_list():
+    result = find('{"date_from": "2026-06-01", "date_to": "2026-06-30", "status": "open"}')
+    assert result["todos"] == ["2026-06-20 Sat [ ] Go to cafe, đọc sách"]
+    assert find('{"status": "open"}')["open_matching"] == 2
+
+
+def test_without_keywords_a_period_is_listed_for_the_model_to_read():
+    result = find('{"date_from": "2026-06-01", "date_to": "2026-06-30", "order": "oldest"}')
+    assert len(result["todos"]) == 3 and result["truncated"] is False
+
+
+def test_find_todos_bad_date_and_empty_planner():
+    assert find('{"date_from": "June"}')["found"] is False
+    assert find("{}", year_deps(BOB)) == {"found": False, "hint": "The planner is empty."}
+
+
+# --------------------------------------------------------------------------
 # One user cannot reach another's data
 # --------------------------------------------------------------------------
 
@@ -351,4 +438,5 @@ def test_history_maps_roles_and_drops_empty_turns():
 def test_summaries_read_as_one_short_line():
     assert summarize("search_notes", {"results": [1, 2]}) == "2 excerpts"
     assert summarize("read_document", {"found": False}) == "nothing found"
+    assert summarize("find_todos", {"todos": ["a", "b"], "total_matching": 9}) == "2 of 9 todos"
     assert summarize("unknown", "text") == ""

@@ -63,6 +63,33 @@ def read_week_plan(updates: list[bytes], week_start: str) -> dict:
     return {"week_start": week_start, "days": days, "weeks_with_data": stored}
 
 
+def read_all_todos(updates: list[bytes]) -> list[dict]:
+    """Every todo of every week, oldest first: {date, text, done}."""
+    doc = build_doc(updates)
+    plans = doc.get("weeklyPlans", type=Map)
+    plan = plans["global"] if "global" in plans.keys() else None
+    weeks = _plain(plan["weeks"]) if plan is not None and "weeks" in plan.keys() else {}
+    todos: list[dict] = []
+    for week_start in sorted(weeks):
+        try:
+            monday = date.fromisoformat(week_start)
+        except ValueError:
+            continue
+        week = weeks[week_start] if isinstance(weeks[week_start], dict) else {}
+        for offset, key in enumerate(DAY_KEYS):
+            for todo in week.get(key, []):
+                if not isinstance(todo, dict):
+                    continue
+                text = _STYLE_MARKER.sub("", str(todo.get("text", ""))).strip()
+                if text:
+                    todos.append({
+                        "date": (monday + timedelta(days=offset)).isoformat(),
+                        "text": text,
+                        "done": bool(todo.get("done")),
+                    })
+    return todos
+
+
 def read_registry(updates: list[bytes]) -> list[dict]:
     """The user's documents: id, name and when each last changed."""
     doc = build_doc(updates)

@@ -6,8 +6,11 @@ user. Results are capped here, because whatever a tool returns is paid for
 again on every later step of the same run.
 """
 import asyncio
+import re
+import unicodedata
 from dataclasses import dataclass, field
 from datetime import date, timedelta
+from typing import Literal
 
 from pydantic_ai import Agent, RunContext
 
@@ -17,6 +20,8 @@ from app.agent.store import NotebookStore
 SEARCH_SNIPPET_CHARS = 500
 DOCUMENT_CHARS = 8000
 MAX_SPENDING_DAYS = 366
+TODO_CHARS = 160
+MAX_TODOS = 400
 
 
 @dataclass
@@ -28,6 +33,17 @@ class AgentDeps:
 
 
 agent: Agent[AgentDeps, str] = Agent(deps_type=AgentDeps, name="notebook")
+
+
+def fold(text: str) -> str:
+    """Lower-case and strip Vietnamese diacritics, so "ca phe" matches "Cà phê"."""
+    decomposed = unicodedata.normalize("NFD", text.lower().replace("đ", "d"))
+    return "".join(c for c in decomposed if unicodedata.category(c) != "Mn")
+
+
+def _matches(keyword: str, folded_text: str) -> bool:
+    # Whole words only: "an" must not match inside "bank".
+    return re.search(rf"(?<![a-z0-9]){re.escape(keyword)}(?![a-z0-9])", folded_text) is not None
 
 
 def _parse_day(value: str) -> date | None:
@@ -152,6 +168,81 @@ async def get_week_plan(ctx: RunContext[AgentDeps], day: str | None = None) -> d
         "total": len(todos),
         "open": sum(1 for todo in todos if not todo["done"]),
         "recent_weeks_with_data": plan["weeks_with_data"][-8:],
+    }
+
+
+@agent.tool
+async def find_todos(
+    ctx: RunContext[AgentDeps],
+    keywords: list[str] | None = None,
+    date_from: str | None = None,
+    date_to: str | None = None,
+    status: Literal["any", "open", "done"] = "any",
+    order: Literal["newest", "oldest"] = "newest",
+    limit: int = 40,
+) -> dict:
+    """Look through every todo ever written in the planner, across all weeks.
+
+    Use it for anything wider than one week: the oldest todo, how often
+    something came up, what is still open in a month, or a half-remembered
+    thing from months ago.
+
+    Matching is by word, not by meaning, so give several alternatives for one
+    idea: synonyms, Vietnamese and English, with and without accents do not
+    matter (for a coffee meet-up: "cafe", "ca phe", "coffee"). A todo matches
+    when it contains any of them; those containing more come first. If the
+    words find nothing, call again without keywords for the likely period and
+    read the list yourself.
+
+    Args:
+        keywords: words or short phrases to look for; omit to list everything.
+        date_from: first day to include, YYYY-MM-DD.
+        date_to: last day to include, YYYY-MM-DD.
+        status: "open" for not done, "done", or "any".
+        order: "oldest" or "newest" first.
+        limit: how many todos to return, up to 400.
+    """
+    start = _parse_day(date_from) if date_from else None
+    end = _parse_day(date_to) if date_to else None
+    if (date_from and start is None) or (date_to and end is None):
+        return {"found": False, "hint": "Dates must look like 2026-12-04."}
+    updates = await ctx.deps.store.doc_updates(ydocs.PLANNER_DOC_ID)
+    if not updates:
+        return {"found": False, "hint": "The planner is empty."}
+    todos = await asyncio.to_thread(ydocs.read_all_todos, updates)
+    if not todos:
+        return {"found": False, "hint": "The planner is empty."}
+    planner_range = [todos[0]["date"], todos[-1]["date"]]
+
+    words = [fold(k).strip() for k in keywords or [] if k.strip()]
+    kept: list[tuple[int, dict]] = []
+    for todo in todos:
+        if start and todo["date"] < start.isoformat():
+            continue
+        if end and todo["date"] > end.isoformat():
+            continue
+        if status == "open" and todo["done"] or status == "done" and not todo["done"]:
+            continue
+        hits = sum(_matches(word, fold(todo["text"])) for word in words)
+        if words and hits == 0:
+            continue
+        kept.append((hits, todo))
+
+    kept.sort(key=lambda pair: pair[1]["date"], reverse=order == "newest")
+    kept.sort(key=lambda pair: -pair[0])  # stable: date order holds within a score
+    shown = kept[: max(1, min(limit, MAX_TODOS))]
+    return {
+        "found": bool(kept),
+        "total_matching": len(kept),
+        "open_matching": sum(1 for _, todo in kept if not todo["done"]),
+        "planner_covers": planner_range,
+        # One line each, to keep a long list cheap to read.
+        "todos": [
+            f"{todo['date']} {date.fromisoformat(todo['date']):%a} "
+            f"[{'x' if todo['done'] else ' '}] {todo['text'][:TODO_CHARS]}"
+            for _, todo in shown
+        ],
+        "truncated": len(shown) < len(kept),
     }
 
 

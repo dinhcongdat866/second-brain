@@ -37,6 +37,8 @@ keeps documents made of cells, a weekly planner of todos, and a money log.
 
 Today is {today}. Weeks start on Monday.
 
+get_week_plan shows one week. For anything about todos beyond that, use find_todos.
+
 Use the tools to look things up instead of guessing. Search or read before you \
 answer anything about the user's own notes, plans or spending, and use more \
 than one tool when the question needs it. If the tools find nothing, say so.
@@ -84,6 +86,8 @@ def summarize(tool: str, result: object) -> str:
         return f"{result.get('name', '')}: {len(cells)} cells, {size} chars"
     if tool == "get_week_plan":
         return f"week {result.get('week_start')}: {result.get('total')} todos, {result.get('open')} open"
+    if tool == "find_todos":
+        return f"{len(result.get('todos', []))} of {result.get('total_matching')} todos"
     if tool == "get_spending":
         return f"{result.get('entries')} entries"
     return ""
