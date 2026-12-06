@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { type YThread } from '../collab/aiThreads';
 import {
   type ModelConfig,
-  MODELS,
+  modelDisplayName,
   isOllamaModel,
   ollamaModelName,
 } from '../collab/claudeStream';
@@ -21,7 +21,7 @@ import { AiTurnList } from './ai/AiTurnList';
 function modelLabel(config: ModelConfig): string {
   const base = isOllamaModel(config.model)
     ? ollamaModelName(config.model)
-    : (MODELS.find((m) => m.id === config.model)?.label ?? 'Sonnet');
+    : (modelDisplayName(config.model) ?? 'Sonnet');
   return base + (config.thinking ? ' · Think' : '') + (config.webSearch ? ' · 🌐' : '') + (config.contextScope === 'doc' ? ' · 📄' : '') + ' ▾';
 }
 

@@ -75,6 +75,7 @@ export const MODELS = [
   {
     id:                'claude-haiku-5-5',
     label:             'Haiku',
+    version:           '5.5',
     desc:              'fast & cheap',
     supportsThinking:  true,
     supportsWebSearch: true,
@@ -83,6 +84,7 @@ export const MODELS = [
   {
     id:                'claude-sonnet-5-5',
     label:             'Sonnet',
+    version:           '5.5',
     desc:              'balanced',
     supportsThinking:  true,
     supportsWebSearch: true,
@@ -91,12 +93,19 @@ export const MODELS = [
   {
     id:                'claude-opus-5-5',
     label:             'Opus',
+    version:           '5.5',
     desc:              'smartest',
     supportsThinking:  true,
     supportsWebSearch: true,
     provider:          'anthropic' as const,
   },
 ] as const;
+
+/** Name as shown in the UI, with its version: "Sonnet 5.5". */
+export function modelDisplayName(id: ModelId): string | undefined {
+  const model = MODELS.find((m) => m.id === id);
+  return model && `${model.label} ${model.version}`;
+}
 
 /** The model behind the small background calls: summaries and memory extraction. */
 export const HELPER_MODEL = 'claude-haiku-5-5';

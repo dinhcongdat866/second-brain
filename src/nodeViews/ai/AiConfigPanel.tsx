@@ -62,7 +62,7 @@ export function AiConfigPanel({
               onClose();
             }}
           >
-            <span>{m.label}</span>
+            <span>{m.label} {m.version}</span>
             <span className="ai-cell__config-desc">{t(`ai.modelDesc.${m.label.toLowerCase()}`)}</span>
           </button>
         ))}
