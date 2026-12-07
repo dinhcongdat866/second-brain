@@ -47,6 +47,9 @@ working offline.
   [eval](backend/evals/agent/) of 28 questions graded by a judge model scores it: Sonnet 5.5
   96.4% correct, Haiku 5.5 94.5% at about 1/17 the cost. The first bug the eval found (an English
   question answered in Vietnamese) was fixed and re-measured.
+- **The same tools over MCP** — a local [MCP server](backend/mcp_server/) exposes those tools to
+  Claude Desktop, Claude Code or any other MCP client, read-only and bound to one account. It
+  reads the tool definitions from the in-app agent rather than repeating them.
 - **Durable & private** — Postgres is the real source of truth; every AI call is billed to the
   caller's own Anthropic key, and the server holds none.
 
@@ -147,6 +150,7 @@ src/
 backend/           FastAPI + Postgres + pgvector
   app/agent/       the agent: tools, the run loop, Yjs readers
   evals/agent/     the agent eval: cases, a made-up notebook, the runner, results
+  mcp_server/      the same tools as a local MCP server
 deploy/            Fly.io configs (backend + sync relay)
 documents/         architecture & subsystem docs  ← start here
 ```
@@ -160,6 +164,7 @@ documents/         architecture & subsystem docs  ← start here
 | [Collaboration (Yjs)](documents/collaboration-yjs.md) | CRDT model, sync, offline, snapshots |
 | [AI](documents/ai.md) | Streaming, RAG, vision, providers, agent mode |
 | [Agent eval](backend/evals/agent/README.md) | How the agent is measured, and what it scored |
+| [MCP server](backend/mcp_server/README.md) | The notebook's tools for Claude Desktop, Claude Code and other MCP clients |
 | [Backend](documents/backend.md) | FastAPI, persistence, RAG, reverse-proxy, images |
 | [Deployment](documents/deployment.md) | Vercel + Fly.io |
 

@@ -20,6 +20,7 @@ backend/.env
 backend/__pycache__/
 backend/**/__pycache__/
 backend/.venv/
+backend/.venv-mcp/
 
 # Claude Code
 .claude/
