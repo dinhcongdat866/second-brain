@@ -97,6 +97,10 @@ def build_server(store, today=None) -> Server:
 
 def open_store(fixture: bool):
     if fixture:
+        # The agent package loads the database settings on import. The fixture
+        # never connects, and a client passes almost none of its environment
+        # to the process it starts, so do not depend on one being set.
+        os.environ.setdefault("DATABASE_URL", "postgresql://unused:unused@localhost/unused")
         sys.path.insert(0, str(BACKEND / "evals" / "agent"))
         from fixture import TODAY, FixtureStore
 
