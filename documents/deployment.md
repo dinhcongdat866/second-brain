@@ -33,7 +33,7 @@ VITE_WS_URL      = wss://<sync-app>.fly.dev
 it). Config in `backend/fly.toml`. Secrets (`fly secrets set`):
 
 ```
-DATABASE_URL      Neon connection string
+DATABASE_URL      Postgres connection string (Supabase)
 ALLOWED_ORIGINS   the Vercel URL (CORS)
 ```
 
@@ -47,7 +47,7 @@ short cold-start.
 ## Sync relay → Fly.io
 
 `deploy/sync-server/` is the classic `y-websocket` server, **in-memory only** — durability is
-handled by the backend persisting Yjs state to Neon, so the relay can restart without data
+handled by the backend persisting Yjs state to Postgres, so the relay can restart without data
 loss and needs no volume.
 
 ## The security boundary

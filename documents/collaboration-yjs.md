@@ -27,7 +27,7 @@ Per document switch:
 1. `new Y.Doc({ gc: false })` + `IndexeddbPersistence` + `WebsocketProvider`.
 2. `await persistence.whenSynced` — load local IndexedDB **first** (offline-first; we don't
    wait for the network).
-3. `applyServerState` — pull the binary Yjs state from Neon and `Y.applyUpdate` (idempotent
+3. `applyServerState` — pull the binary Yjs state from Postgres and `Y.applyUpdate` (idempotent
    CRDT merge).
 4. `seedIfEmpty` — if brand new, seed one cell.
 5. `runMigrations` — bring old docs up to the current schema version.
@@ -39,10 +39,10 @@ Per document switch:
 - **Real-time**: `WebsocketProvider` broadcasts updates to peers in the same room. Awareness
   carries each peer's cursor + a random color/name (no auth yet).
 - **Offline**: `IndexeddbPersistence` writes every update locally; edits work with no network.
-- **Durable**: a debounced syncer POSTs the binary Yjs state to Neon, with a `sendBeacon` flush
+- **Durable**: a debounced syncer POSTs the binary Yjs state to Postgres, with a `sendBeacon` flush
   on `pagehide` / `visibilitychange` (mobile-Safari-safe).
 
-Priority of truth: **Neon → IndexedDB → WS in-memory**.
+Priority of truth: **Postgres → IndexedDB → WS in-memory**.
 
 ## Undo/redo
 
@@ -60,7 +60,7 @@ re-render live, rather than swapping them out.
 ## The cross-client document list — `collab/registry.ts`
 
 The list of documents is itself a **dedicated `Y.Doc`** (room `notebook-__registry__`,
-persisted to Neon), so creating a doc on one device shows up on another. Only `activeDocId`
+persisted to Postgres), so creating a doc on one device shows up on another. Only `activeDocId`
 (which doc you're viewing) stays in `localStorage` — that's a per-device concern.
 
 ## A subtle race (and the fix)

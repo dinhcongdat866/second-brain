@@ -1,8 +1,8 @@
 <div align="center">
   <img src="public/favicon.svg" alt="Second Brain" width="120" />
   <h1>Second Brain</h1>
-  <p><strong>A local-first, multiplayer research notebook with a CRDT editor and AI cells.</strong></p>
-  <p>ProseMirror · Yjs · React 19 · FastAPI · Claude</p>
+  <p><strong>A local-first, multiplayer research notebook with a CRDT editor, AI cells, and an agent that reads the notebook for you.</strong></p>
+  <p>ProseMirror · Yjs · React 19 · FastAPI · PydanticAI · Claude</p>
 </div>
 
 ---
@@ -10,7 +10,9 @@
 A cell-based notebook — think Notion meets Jupyter — built on a **hand-rolled ProseMirror
 editor** and **Yjs CRDTs** for real-time, offline-first collaboration. Cells can be rich
 markdown, an **AI conversation** (Claude, streaming, with RAG over your notes), or a weekly
-planner. Everything syncs across tabs and devices and keeps working offline.
+planner. An AI cell can also run as an **agent**: it decides for itself which of the notebook's
+tools to call, and shows every step it took. Everything syncs across tabs and devices and keeps
+working offline.
 
 > Built as a deep portfolio project around a rare combination: **editor engineering +
 > CRDT collaboration + AI integration**. See [`documents/`](documents/) for the architecture.
@@ -39,8 +41,14 @@ planner. Everything syncs across tabs and devices and keeps working offline.
 - **AI that knows your notebook** — streaming Claude replies with 3-tier context retrieval
   (local cells → doc → cross-doc RAG via pgvector), extended thinking, web search, vision
   (paste images), and a local **Ollama** option for privacy.
-- **Durable & private** — Neon Postgres is the real source of truth; the Anthropic key never
-  ships in the browser (a backend reverse-proxy injects it).
+- **A tool-using agent, measured** — a Python agent loop (PydanticAI) with six read-only tools
+  over the planner, documents, search and the money log, each bound to the signed-in user. The
+  server reads the same Yjs documents the browser writes, decoded with pycrdt. An
+  [eval](backend/evals/agent/) of 28 questions graded by a judge model scores it: Sonnet 5.5
+  96.4% correct, Haiku 5.5 94.5% at about 1/17 the cost. The first bug the eval found (an English
+  question answered in Vietnamese) was fixed and re-measured.
+- **Durable & private** — Postgres is the real source of truth; every AI call is billed to the
+  caller's own Anthropic key, and the server holds none.
 
 ## Tech stack
 
@@ -48,8 +56,8 @@ planner. Everything syncs across tabs and devices and keeps working offline.
 |-------|-------|
 | Editor | ProseMirror (raw), React 19, TypeScript, Zustand |
 | Collaboration | Yjs, y-prosemirror, y-indexeddb, y-websocket |
-| AI | Anthropic Claude SDK (streaming), Ollama (local), pgvector RAG |
-| Backend | FastAPI, SQLAlchemy (async), Neon Postgres + pgvector, sentence-transformers |
+| AI | Anthropic Claude SDK (streaming), PydanticAI agent with tool use, LLM-judged evals, Ollama (local), pgvector RAG |
+| Backend | FastAPI, SQLAlchemy (async), Postgres + pgvector (Supabase), pycrdt, sentence-transformers |
 | Build / i18n | Vite, Vitest, react-i18next (EN/VI) |
 | Hosting | Vercel (frontend) · Fly.io (backend + sync relay) |
 
@@ -67,7 +75,8 @@ flowchart LR
   Y <-->|real-time| WS[y-websocket relay]
   Y -->|binary state| BE[FastAPI backend]
   R -->|/anthropic proxy| BE
-  BE --> NE[(Neon Postgres<br/>+ pgvector)]
+  R -->|/agent/run| BE
+  BE --> NE[(Postgres<br/>+ pgvector)]
   BE -->|reverse-proxy| CL[Claude API]
 ```
 
@@ -75,7 +84,7 @@ Full write-up: [`documents/architecture.md`](documents/architecture.md).
 
 ## Quick start
 
-**Prerequisites:** Node 20+ with `pnpm`, Python 3.11+, a [Neon](https://neon.tech) Postgres
+**Prerequisites:** Node 20+ with `pnpm`, Python 3.11+, a Postgres
 database (with the `vector` extension), and optionally [Ollama](https://ollama.com) for local AI.
 
 ```bash
@@ -105,7 +114,7 @@ features are simply disabled until the backend is up.
 | Frontend | `VITE_BACKEND_URL` | FastAPI base URL (default `http://localhost:8000`) |
 | Frontend | `VITE_WS_URL` | y-websocket relay (default `ws://localhost:1234`) |
 | Frontend | `VITE_OLLAMA_URL` | local Ollama daemon (default `http://localhost:11434`) |
-| Backend | `DATABASE_URL` | Neon Postgres connection string |
+| Backend | `DATABASE_URL` | Postgres connection string (production runs on Supabase) |
 | Backend | — | no Anthropic key: every AI call carries the caller's own via `x-user-api-key` |
 | Backend | `ALLOWED_ORIGINS` | comma-separated CORS origins |
 
@@ -135,7 +144,9 @@ src/
   lib/             config, http, backend sync, image resize, markdown io
   i18n/            react-i18next (en / vi)
   styles/          design-system tokens + per-component CSS
-backend/           FastAPI + Neon + pgvector
+backend/           FastAPI + Postgres + pgvector
+  app/agent/       the agent: tools, the run loop, Yjs readers
+  evals/agent/     the agent eval: cases, a made-up notebook, the runner, results
 deploy/            Fly.io configs (backend + sync relay)
 documents/         architecture & subsystem docs  ← start here
 ```
@@ -147,20 +158,27 @@ documents/         architecture & subsystem docs  ← start here
 | [Architecture](documents/architecture.md) | System overview, data flow, key decisions |
 | [Editor (ProseMirror)](documents/editor-prosemirror.md) | Schema, NodeViews, commands, plugins |
 | [Collaboration (Yjs)](documents/collaboration-yjs.md) | CRDT model, sync, offline, snapshots |
-| [AI](documents/ai.md) | Streaming, RAG, vision, providers |
+| [AI](documents/ai.md) | Streaming, RAG, vision, providers, agent mode |
+| [Agent eval](backend/evals/agent/README.md) | How the agent is measured, and what it scored |
 | [Backend](documents/backend.md) | FastAPI, persistence, RAG, reverse-proxy, images |
 | [Deployment](documents/deployment.md) | Vercel + Fly.io |
 
 ## Testing
 
 ```bash
-pnpm test
+pnpm test                                   # frontend, 177 tests
+cd backend && python -m pytest tests -q     # backend, 44 tests
 ```
 
 CRDT correctness is covered by [convergence tests](src/collab/__tests__/convergence.test.ts):
 two/three simulated peers edit concurrently and the docs must converge byte-identically.
 
+The agent has two layers of checks. [Unit tests](backend/tests/test_agent.py) use a scripted model
+and cover our own code: the tools return the right data, events arrive in order, a runaway run is
+cut off, and one user cannot read another's notebook. The [eval](backend/evals/agent/) uses the
+real model and covers the rest: whether it picks the right tool and gives the right answer.
+
 ## Status
 
-Actively developed. Core editor, real-time collaboration, AI cells, RAG, and deployment are in
-place; see the docs for what's solid and what's still evolving.
+Actively developed. Core editor, real-time collaboration, AI cells, RAG, a read-only agent with
+its eval, and deployment are in place; see the docs for what's solid and what's still evolving.

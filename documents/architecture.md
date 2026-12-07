@@ -32,7 +32,7 @@ collaboration, offline editing, and time-travel possible without conflicts.
 ├──────────────┬──────────────────────┬───────────────────────┤
 │ IndexedDB    │ y-websocket relay     │ FastAPI backend       │
 │ (offline)    │ (real-time, in-mem)   │ (durable + AI + RAG)  │
-└──────────────┴──────────────────────┴────── Neon Postgres ───┘
+└──────────────┴──────────────────────┴────── Postgres ───┘
 ```
 
 - **React** is the UI shell. The interesting bit is **NodeViews**: a ProseMirror cell whose
@@ -42,7 +42,7 @@ collaboration, offline editing, and time-travel possible without conflicts.
 - **ProseMirror** owns the editing model. Its schema enforces the `doc → cell → block`
   structure. The `ySyncPlugin` mirrors every PM transaction into Yjs and vice-versa.
 - **Yjs** holds the truth. It persists locally to **IndexedDB** (offline cache), syncs in real
-  time through a **y-websocket relay**, and is saved as binary state to **Neon Postgres** (the
+  time through a **y-websocket relay**, and is saved as binary state to **Postgres** (Supabase) (the
   durable source of truth).
 - **Backend (FastAPI)** adds what a CRDT can't: semantic search (pgvector RAG), durable
   document storage, an image store, usage analytics, and a **reverse proxy** to the Claude API
@@ -80,11 +80,11 @@ These still sync and persist like everything else (they're in the same `Y.Doc`).
 edit → Yjs update
         ├─ IndexedDB        (instant, offline cache, per device)
         ├─ y-websocket      (real-time to peers; in-memory, not durable)
-        └─ Neon (debounced) (binary Yjs state; the durable source of truth)
+        └─ Postgres (debounced) (binary Yjs state; the durable source of truth)
 ```
 
-- **Neon is the durable truth.** The WS relay is intentionally in-memory; restarting it loses
-  nothing because Neon holds the state.
+- **Postgres is the durable truth.** The WS relay is intentionally in-memory; restarting it loses
+  nothing because Postgres holds the state.
 - Saves are debounced and also flushed on `pagehide` / `visibilitychange` via
   `navigator.sendBeacon`, because mobile Safari does not reliably fire `beforeunload` and can
   evict IndexedDB.

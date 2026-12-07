@@ -16,7 +16,7 @@ Technical docs for Second Brain. Each is meant to be read in ~5–10 minutes and
 
 The **Yjs `Y.Doc` is the source of truth**, not the DOM and not React. ProseMirror renders it
 and turns edits into Yjs updates; React renders UI around it. Yjs syncs peer-to-peer over a
-WebSocket relay and is persisted as binary state to Neon Postgres. Some data lives *outside*
+WebSocket relay and is persisted as binary state to Postgres. Some data lives *outside*
 the ProseMirror document (AI conversations, weekly-planner todos, snapshots) in separate Yjs
 maps. The backend adds search (pgvector RAG), durable storage, an image store, and a reverse
 proxy that keeps the Anthropic key server-side. Everything is offline-first: edits land in

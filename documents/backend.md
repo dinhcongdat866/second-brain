@@ -5,7 +5,7 @@ store, usage analytics, and keeping the Anthropic key off the client.
 
 ## Stack
 
-FastAPI · SQLAlchemy (async) · asyncpg · **Neon Postgres** + **pgvector** · sentence-transformers.
+FastAPI · SQLAlchemy (async) · asyncpg · **Postgres** (Supabase) + **pgvector** · sentence-transformers.
 Tables are created on startup via `Base.metadata.create_all` (no Alembic).
 
 ```

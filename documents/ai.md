@@ -62,8 +62,30 @@ free after the first call). Tier 3 is dynamic, so it goes in the user message (u
 - **History compression** — `historyCompressor.ts`: when a thread exceeds ~8k tokens, old turns
   are summarized (Haiku) and only the recent window is sent verbatim (~20× cheaper on long
   threads).
-- **Cost tracking** — per-turn token usage + cost is stored on the turn and logged to Neon
+- **Cost tracking** — per-turn token usage + cost is stored on the turn and logged to Postgres
   (`usage_log`); the header shows the running conversation total.
+
+## Agent mode — `backend/app/agent/` + `collab/agentStream.ts`
+
+Everything above is retrieval decided by code: the browser gathers context, then calls the model
+once. With the **Agent** toggle on, the model decides. The prompt goes to `POST /agent/run`, and
+the loop runs on the backend (PydanticAI):
+
+```
+prompt → model asks for a tool → backend runs it → result back to the model → … → answer
+```
+
+Six read-only tools: `search_notes`, `list_documents`, `read_document`, `get_week_plan`,
+`find_todos`, `get_spending`. Each reads through a store bound to the signed-in user, so no
+argument the model can write selects someone else's data. The planner and documents are the same
+Yjs binaries the browser saves, decoded server-side with pycrdt.
+
+The response is a server-sent event stream: `step` when a tool is called and again when it
+returns, `text` for pieces of the answer, `done` with token usage. The browser appends text to
+the turn's `Y.Text` as before and stores the steps on the turn, so every viewer sees what the
+agent did. A run is capped at eight model requests.
+
+How well it answers is measured by the [agent eval](../backend/evals/agent/README.md).
 
 ## A correctness detail: presentation state from Yjs
 
