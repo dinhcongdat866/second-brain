@@ -3,6 +3,9 @@
   <h1>Second Brain</h1>
   <p><strong>A local-first, multiplayer research notebook with a CRDT editor, AI cells, and an agent that reads the notebook for you.</strong></p>
   <p>ProseMirror · Yjs · React 19 · FastAPI · PydanticAI · Claude</p>
+  <a href="https://dinhcongdat866.github.io/second-brain/handbook/">
+    <img src="https://img.shields.io/badge/Developer_Handbook-VI_%7C_EN-604bd4?style=for-the-badge" alt="Developer Handbook · VI / EN" />
+  </a>
 </div>
 
 ---
