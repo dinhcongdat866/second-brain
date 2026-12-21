@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="vi">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Second Brain · Sổ tay dự án</title>
+  <link rel="stylesheet" href="style.css" />
+  <body>
+    <aside>
+      <a class="brand" href="#map"
+        ><svg width="38" height="40" viewBox="0 0 40 40" fill="none">
+          <path
+            d="m3 26 17 10 17-10M3 19l17 10 17-10"
+            stroke="#6655db"
+            stroke-width="3.5"
+            stroke-linejoin="round"
+          />
+          <path d="M2 12 20 2l18 10-18 10Z" fill="#6655db" />
+          <path d="m12 12 8-4 8 4-8 4Z" fill="white" /></svg
+        ><span>Second Brain<small>Sổ tay dự án</small></span></a
+      >
+      <nav></nav>
+      <footer>
+        <span data-i="branch"></span> <span id="version">Phiên bản</span>
+        <a
+          href="https://github.com/dinhcongdat866/second-brain/tree/5ebca13"
+          target="_blank"
+          rel="noopener"
+          >5ebca13</a
+        >
+      </footer>
+    </aside>
+    <div id="shade"></div>
+    <div class="workspace">
+      <header>
+        <button id="toggle" aria-label="Danh mục" data-i="menu"></button><span id="crumb"></span
+        ><button id="find">
+          <span data-i="search"></span><span id="find-label">Tìm trong sổ tay</span><kbd>/</kbd>
+        </button>
+        <div class="languages" role="group">
+          <button lang="vi" id="vi" aria-label="Tiếng Việt">VI</button
+          ><button lang="en" id="en" aria-label="English">EN</button>
+        </div>
+      </header>
+      <main></main>
+    </div>
+    <dialog>
+      <div class="query">
+        <span data-i="search"></span
+        ><input
+          aria-label="Tìm trong sổ tay"
+          placeholder="Tìm luồng, tên hàm, đường dẫn…"
+          autocomplete="off"
+        /><button data-i="close" aria-label="Đóng"></button>
+      </div>
+      <div id="results"></div>
+    </dialog>
+    <script src="flows.js"></script>
+    <script src="english.js"></script>
+    <script src="schemas.js"></script>
+    <script src="ui.js"></script>
+  </body>
+</html>

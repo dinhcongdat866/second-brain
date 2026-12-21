@@ -1,5 +1,7 @@
 # Documentation
 
+**[Sổ tay tương tác · Developer handbook (VI / EN)](../handbook/index.html)** — Mở `handbook/index.html` bằng trình duyệt hoặc vào `/handbook/` khi chạy Vite. Chọn VI hoặc EN và nhấn `/` để tìm luồng, trường dữ liệu, hàm hoặc file. Mục **Cấu trúc schema** giải thích các trường chính theo từng luồng. Sơ đồ và liên kết mã nguồn đối chiếu với commit `5ebca13`.
+
 Technical docs for Second Brain. Each is meant to be read in ~5–10 minutes and answer
 *"what is this part, why does it exist, and where does the code live?"*
 
